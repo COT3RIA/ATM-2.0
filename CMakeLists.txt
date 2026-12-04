@@ -17,6 +17,7 @@ FetchContent_MakeAvailable(JUCE)
 
 # ---------------- MuScriptor engine (ggml, CPU only) ----------------
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)                 # ggml is linked into a shared module (VST3): needs -fPIC
 set(GGML_NATIVE OFF CACHE BOOL "" FORCE)            # no -march=native: the build must run on other people's CPUs
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 set(GGML_METAL  OFF CACHE BOOL "" FORCE)
