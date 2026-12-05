@@ -84,7 +84,7 @@ bool Engine::transcribe (const std::vector<float>& wav16k,
     try
     {
         muscriptor::TranscribeOptions opts;
-        opts.max_gen_len = 1200;                 // a chunk that never ends (a rare model loop) must not run for minutes
+        opts.max_gen_len = 900;                 // a chunk that never ends (a rare model loop) must not run for minutes
         opts.no_eos_is_ok = true;
         opts.cancelled = cancelled;
         opts.progress = [&] (int done, int total) { if (progress) progress (total > 0 ? (double) done / (double) total : 0.0); };

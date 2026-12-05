@@ -1,3 +1,4 @@
+#include <cstdlib>
 #define _USE_MATH_DEFINES
 #include "pipeline.h"
 
@@ -238,7 +239,8 @@ std::vector<DecodedEvent> TranscriptionModel::transcribe(const std::vector<float
     std::vector<StreamItem> stream;
     stream.push_back(ProgressEvent{0, num_chunks});
 
-    OpenNoteTracker tracker(tokenizer_.vocab(), tokenizer_.frame_rate());
+    std::optional<OpenNoteTracker> trk;
+    trk.emplace(tokenizer_.vocab(), tokenizer_.frame_rate());
 
     if (opts.progress) opts.progress(0, num_chunks);
 
@@ -258,45 +260,65 @@ std::vector<DecodedEvent> TranscriptionModel::transcribe(const std::vector<float
             std::optional<float> next_seek =
                 (ci + 1 < num_chunks) ? std::optional<float>((ci + 1) * kSegmentDuration)
                                       : std::nullopt;
-            stream.push_back(ChunkBoundary{seek_time, next_seek});
-            tracker.feed(ChunkBoundary{seek_time, next_seek});
 
             auto conditions =
                 build_conditions(chunk.data(), chunk.size(), opts.instruments);
-            GenerateConfig gcfg;
-            gcfg.max_gen_len = opts.max_gen_len;
-            gcfg.use_sampling = opts.use_sampling;
-            gcfg.temp = opts.temperature;
-            gcfg.cfg_coef = opts.cfg_coef;
-            gcfg.beam_size = opts.beam_size;
-            gcfg.early_stop_on_token = tokenizer_.eos_id();
-            gcfg.forbidden_tokens = forbidden;
 
-            if (opts.prelude_forcing && ci > 0) {
-                gcfg.prompt = tokenizer_.tie_section_token_ids(tracker.open_keys());
-            }
-
-            model_->reset_cache();
-
-            bool saw_eos = false;
-            auto tokens = model_->generate(conditions, gcfg, [&](int tok) {
-                if (opts.cancelled && opts.cancelled()) throw Cancelled();
-                if (tok == tokenizer_.eos_id()) {
-                    saw_eos = true;
-                    return;
+            // ATM patch: a chunk that never emits EOS is a model loop (the same notes over and over until the
+            // token limit). With prelude forcing the open notes of such a chunk are handed to the next one,
+            // which then loops too, so one bad chunk used to ruin the rest of the track. We therefore keep a
+            // snapshot, and when a chunk loops we throw its output away and try again in a different way:
+            //   0: as configured   1: without the previous notes   2: with sampling   3: give up on this chunk (silence)
+            const OpenNoteTracker snapshot = *trk;
+            const size_t stream_mark = stream.size();
+            bool done = false;
+            for (int attempt = 0; attempt < 4 && !done; ++attempt) {
+                if (attempt > 0) {
+                    trk.emplace(snapshot);
+                    stream.resize(stream_mark);
                 }
-                if (!saw_eos) {
-                    stream.push_back(tok);
-                    tracker.feed(tok);
-                }
-            });
-            (void)tokens;
+                OpenNoteTracker& tracker = *trk;
+                stream.push_back(ChunkBoundary{seek_time, next_seek});
+                tracker.feed(ChunkBoundary{seek_time, next_seek});
+                if (attempt == 3) break;                       // silence for this chunk, the notes still get closed
 
-            if (!saw_eos && !opts.no_eos_is_ok) {
-                throw std::runtime_error("chunk did not emit EOS");
-            }
-            if (!saw_eos) {
-                std::fprintf(stderr, "[muscriptor] warning: chunk %d missing EOS\n", ci);
+                GenerateConfig gcfg;
+                gcfg.max_gen_len = opts.max_gen_len;
+                gcfg.use_sampling = opts.use_sampling || attempt == 2;
+                gcfg.temp = attempt == 2 ? 0.8f : opts.temperature;
+                gcfg.cfg_coef = opts.cfg_coef;
+                gcfg.beam_size = opts.beam_size;
+                gcfg.early_stop_on_token = tokenizer_.eos_id();
+                gcfg.forbidden_tokens = forbidden;
+
+                if (opts.prelude_forcing && ci > 0 && attempt == 0) {
+                    gcfg.prompt = tokenizer_.tie_section_token_ids(tracker.open_keys());
+                }
+
+                model_->reset_cache();
+
+                bool saw_eos = false;
+                auto tokens = model_->generate(conditions, gcfg, [&](int tok) {
+                    if (opts.cancelled && opts.cancelled()) throw Cancelled();
+                    if (tok == tokenizer_.eos_id()) {
+                        saw_eos = true;
+                        return;
+                    }
+                    if (!saw_eos) {
+                        stream.push_back(tok);
+                        tracker.feed(tok);
+                    }
+                });
+                if (std::getenv("MU_DEBUG"))
+                    std::fprintf(stderr, "[muscriptor] chunk %d attempt %d: %zu tokens, eos=%d\n", ci, attempt,
+                                 tokens.size(), (int) saw_eos);
+                if (saw_eos) {
+                    done = true;
+                } else if (!opts.no_eos_is_ok) {
+                    throw std::runtime_error("chunk did not emit EOS");
+                } else {
+                    std::fprintf(stderr, "[muscriptor] warning: chunk %d missing EOS (attempt %d)\n", ci, attempt);
+                }
             }
         }
         stream.push_back(ProgressEvent{batch_end, num_chunks});
