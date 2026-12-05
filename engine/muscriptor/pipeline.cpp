@@ -1,5 +1,4 @@
 #include <cstdlib>
-#define _USE_MATH_DEFINES
 #include "pipeline.h"
 
 #include <cmath>
@@ -132,7 +131,7 @@ ConditionTensor TranscriptionModel::encode_mel_chunk(const float* wav, size_t n_
     } else {
         window.resize(cfg.n_fft);
         for (int i = 0; i < cfg.n_fft; ++i) {
-            window[i] = 0.5f * (1.f - std::cos(2.f * static_cast<float>(M_PI) * i /
+            window[i] = 0.5f * (1.f - std::cos(2.f * 3.14159265358979323846f * i /
                                                static_cast<float>(cfg.n_fft - 1)));
         }
         fb = melscale_fbanks(cfg.n_fft / 2 + 1, 0.f, cfg.sample_rate / 2.f, cfg.n_mels,
