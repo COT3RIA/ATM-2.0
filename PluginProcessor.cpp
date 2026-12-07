@@ -19,6 +19,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout AudioToMidiProcessor::create
     l.add (std::make_unique<AudioParameterBool> (ParameterID { ids::drums, 1 }, "Drums", true));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { ids::sfx, 1 }, "ATM SFX", false));
     l.add (std::make_unique<AudioParameterBool> (ParameterID { ids::startZero, 1 }, "Start MIDI at 0", false));
+    l.add (std::make_unique<AudioParameterBool> (ParameterID { ids::split, 1 }, "Split instruments", true));
     return l;
 }
 
@@ -121,6 +122,20 @@ juce::File AudioToMidiProcessor::getLastMidiFile() const
 {
     const juce::ScopedLock sl (infoLock);
     return lastMidiFile;
+}
+
+juce::StringArray AudioToMidiProcessor::getDragFiles() const
+{
+    const juce::ScopedLock sl (infoLock);
+    juce::StringArray out;
+    const bool split = apvts.getRawParameterValue (ids::split)->load() > 0.5f;
+    if (split)
+        for (const auto& f : lastInstrumentFiles)
+            if (f.existsAsFile())
+                out.add (f.getFullPathName());
+    if (out.isEmpty() && lastMidiFile.existsAsFile())          // a single instrument, or the option is off
+        out.add (lastMidiFile.getFullPathName());
+    return out;
 }
 
 //==============================================================================
@@ -372,6 +387,7 @@ void AudioToMidiProcessor::clearAll()
     {
         const juce::ScopedLock sl (infoLock);
         lastMidiFile = juce::File();
+        lastInstrumentFiles.clear();
         keyInfo = {};
         statusInfo = StatusInfo();
     }
@@ -802,7 +818,76 @@ juce::File AudioToMidiProcessor::writeMidi (const std::vector<a2m::Note>& n, con
 
     mf.writeTo (os);
     os.flush();
+
+    writeInstrumentFiles (n, folder, sourceAudio.getFileNameWithoutExtension(), bpm, ticksPerQuarter);
     return out;
+}
+
+// One small .mid per instrument ("song - 1 Distorted Guitar.mid", "song - Drums.mid"), each with the same tempo, in a
+// sub-folder (so the history list only shows the combined files). Dragging all of them into a DAW at once puts every
+// instrument on its own channel / pattern, whatever the DAW does with a multi-track file.
+void AudioToMidiProcessor::writeInstrumentFiles (const std::vector<a2m::Note>& n, const juce::File& folder,
+                                                 const juce::String& stem, double bpm, int ticksPerQuarter)
+{
+    const auto sub = folder.getChildFile (stem + " - instruments");
+    sub.deleteRecursively();
+
+    juce::Array<juce::File> made;
+    const double ticksPerSecond = ticksPerQuarter * bpm / 60.0;
+
+    if (sub.createDirectory().wasOk())
+    {
+        int index = 0;
+        for (int ch = 1; ch <= 16; ++ch)
+        {
+            juce::MidiMessageSequence seq;
+            bool any = false;
+            int program = 0;
+            for (const auto& note : n)
+            {
+                if (note.channel != ch)
+                    continue;
+                if (! any)
+                {
+                    any = true;
+                    program = note.program;
+                    seq.addEvent (juce::MidiMessage::textMetaEvent (3, ch == 10 ? "Drums" : gmName (program)), 0.0);
+                    if (ch != 10)
+                        seq.addEvent (juce::MidiMessage::programChange (ch, program), 0.0);
+                }
+                const double on  = std::round (note.startSec * ticksPerSecond);
+                const double off = std::max (on + 1.0, std::round (note.endSec * ticksPerSecond));
+                seq.addEvent (juce::MidiMessage::noteOn (ch, note.pitch, (juce::uint8) note.velocity), on);
+                seq.addEvent (juce::MidiMessage::noteOff (ch, note.pitch), off);
+            }
+            if (! any)
+                continue;
+            seq.updateMatchedPairs();
+
+            juce::MidiMessageSequence conductor;
+            conductor.addEvent (juce::MidiMessage::tempoMetaEvent ((int) std::lround (60000000.0 / bpm)), 0.0);
+            conductor.addEvent (juce::MidiMessage::timeSignatureMetaEvent (4, 4), 0.0);
+
+            juce::MidiFile mf;
+            mf.setTicksPerQuarterNote (ticksPerQuarter);
+            mf.addTrack (conductor);
+            mf.addTrack (seq);
+
+            ++index;
+            auto name = juce::File::createLegalFileName (ch == 10 ? juce::String ("Drums") : juce::String (index) + " " + gmName (program));
+            const auto file = sub.getChildFile (stem + " - " + name + ".mid");
+            juce::FileOutputStream os (file);
+            if (os.openedOk())
+            {
+                mf.writeTo (os);
+                os.flush();
+                made.add (file);
+            }
+        }
+    }
+
+    const juce::ScopedLock sl (infoLock);
+    lastInstrumentFiles = made;
 }
 
 //==============================================================================

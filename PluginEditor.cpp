@@ -819,11 +819,11 @@ void MidiDragHandle::mouseDrag (const juce::MouseEvent& e)
     if (e.getDistanceFromDragStart() < 6)
         return;
 
-    const auto file = processor.getLastMidiFile();
-    if (! file.existsAsFile())
+    const auto files = processor.getDragFiles();
+    if (files.isEmpty())
         return;
 
-    juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this);
+    juce::DragAndDropContainer::performExternalDragDropOfFiles (files, false, this);
 }
 
 //==============================================================================
@@ -1364,6 +1364,7 @@ AdvancedPanel::AdvancedPanel (AudioToMidiProcessor& p) : processor (p)
 
     setupToggle (drumsToggle, drumsAtt, "Drums",   ids::drums);
     setupToggle (sfxToggle,   sfxAtt,   "ATM SFX", ids::sfx);
+    setupToggle (splitToggle, splitAtt, "Split",    ids::split);
 
     addAndMakeVisible (playButton);
     addAndMakeVisible (resetButton);
@@ -1391,6 +1392,8 @@ void AdvancedPanel::relocalise()
             row.slider.onValueChange();
     }
     drumsToggle.setButtonText (tr ("Drums"));
+    splitToggle.setButtonText (tr ("Split"));
+    splitToggle.setTooltip (tr ("Dragging the MIDI into the DAW hands over one file per instrument (guitar, bass, drums...), so each one lands on its own channel. Off: a single combined file"));
     drumsToggle.setTooltip (tr ("Write the drums the model hears (MIDI channel 10, GM drum map). Switch off for the notes only"));
     sfxToggle.setButtonText ("ATM SFX");
     updatesToggle.setButtonText (tr ("Updates"));
@@ -1447,7 +1450,7 @@ void AdvancedPanel::askBpm()
 
 void AdvancedPanel::resetDefaults()
 {
-    for (auto* id : { ids::model, ids::minNoteMs, ids::velocity, ids::minPitch, ids::maxPitch, ids::drums, ids::sfx })
+    for (auto* id : { ids::model, ids::minNoteMs, ids::velocity, ids::minPitch, ids::maxPitch, ids::drums, ids::sfx, ids::split })
         if (auto* prm = processor.apvts.getParameter (id))
         {
             prm->beginChangeGesture();
@@ -1561,9 +1564,10 @@ void AdvancedPanel::resized()
         rows[i].value.setBounds (W - 18 - 108, centres[i] - 16, 108, 32);
     }
 
-    drumsToggle.setBounds (10, 238, 142, 30);
-    sfxToggle.setBounds (152, 238, 130, 30);
-    updatesToggle.setBounds (282, 238, 130, 30);
+    drumsToggle.setBounds (10, 238, 112, 30);
+    splitToggle.setBounds (122, 238, 100, 30);
+    sfxToggle.setBounds (222, 238, 120, 30);
+    updatesToggle.setBounds (342, 238, 120, 30);
 
     playButton.setBounds (16, 288, 130, 36);
     resetButton.setBounds (156, 288, 176, 36);

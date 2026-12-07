@@ -358,8 +358,8 @@ private:
     juce::Label title;
     juce::TextButton folderButton { "Set MIDI folder..." };
     std::array<Row, 4> rows;
-    juce::ToggleButton drumsToggle, sfxToggle;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> drumsAtt, sfxAtt;
+    juce::ToggleButton drumsToggle, sfxToggle, splitToggle;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> drumsAtt, sfxAtt, splitAtt;
     juce::TextButton playButton { "Play" }, resetButton { "Reset to defaults" };
     juce::ToggleButton updatesToggle { "Updates" };
     KeyReadout readout;

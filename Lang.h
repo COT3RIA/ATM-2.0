@@ -117,7 +117,9 @@ namespace lang
             add ("Min note length", "Мин. длина ноты");  add ("Velocity", "Громкость нот");
             add ("Lowest note", "Нижняя нота");         add ("Highest note", "Верхняя нота");
             add (" ms", " мс");  add ("Off", "Выкл");
-            add ("Drums", "Ударные");  add ("Updates", "Обновл.");
+            add ("Drums", "Ударные");  add ("Split", "Раздельно");
+            add ("Dragging the MIDI into the DAW hands over one file per instrument (guitar, bass, drums...), so each one lands on its own channel. Off: a single combined file",
+                 "При перетаскивании в DAW отдаётся по одному файлу на каждый инструмент (гитара, бас, ударные...), и каждый попадает на свой канал. Выключено: один общий файл");  add ("Updates", "Обновл.");
             add ("Write the drums the model hears (MIDI channel 10, GM drum map). Switch off for the notes only",
                  "Записывать ударные, которые слышит модель (MIDI-канал 10, GM). Выключите, чтобы получить только ноты");
             add ("Model: Small (default, lighter and faster) or Medium (heavier, slower, usually more careful). Changing it runs the loaded track again",

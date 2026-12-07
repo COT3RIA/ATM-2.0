@@ -19,6 +19,7 @@ inline constexpr const char* maxPitch   = "maxPitch";
 inline constexpr const char* drums      = "drums";
 inline constexpr const char* sfx        = "shredderSfx";
 inline constexpr const char* startZero  = "startAtZero";
+inline constexpr const char* split      = "splitFiles";
 }
 
 class AudioToMidiProcessor : public juce::AudioProcessor,
@@ -72,6 +73,8 @@ public:
     void setBackgroundFile (const juce::File&);
     void setMidiFolder (const juce::File& folder);
     juce::File getLastMidiFile() const;
+    // what the drag handle hands to the DAW: one file per instrument (option "Split") or the single combined file
+    juce::StringArray getDragFiles() const;
     juce::String getStatusText() const;           // formatted in the current interface language
 
     struct StatusInfo
@@ -152,6 +155,8 @@ private:
     static juce::Array<juce::File> modelSearchFolders();
     std::shared_ptr<const AudioData> decodeFile (const juce::File& file, const std::function<bool()>& cancelled);
     juce::File writeMidi (const std::vector<a2m::Note>& notes, const juce::File& sourceAudio);
+    void writeInstrumentFiles (const std::vector<a2m::Note>& notes, const juce::File& folder, const juce::String& stem,
+                               double bpm, int ticksPerQuarter);
     void setStatus (const StatusInfo& s);
 
     // the loaded audio (16 kHz mono) and what the model made of it (kept so that filter changes only rewrite the MIDI)
@@ -163,6 +168,7 @@ private:
     mutable juce::CriticalSection infoLock;
     StatusInfo statusInfo;
     juce::File lastMidiFile;
+    juce::Array<juce::File> lastInstrumentFiles;   // one single-instrument .mid per track (guarded by infoLock)
     juce::String midiFolderPath;
     a2m::KeyResult keyInfo;                    // key of the last transcription (guarded by infoLock)
 
